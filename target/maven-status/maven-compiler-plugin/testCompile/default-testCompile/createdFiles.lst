@@ -1,0 +1,6 @@
+com\list\mfa\core\MfaAdminTest.class
+com\list\mfa\core\qr\RsaQrPayloadEncryptorTest.class
+com\list\mfa\core\MfaSettingsTest.class
+com\list\mfa\core\TestDb.class
+com\list\mfa\core\MfaTest.class
+com\list\mfa\core\MfaServiceTest.class
