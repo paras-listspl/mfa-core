@@ -219,10 +219,18 @@ public class MfaService {
 
     /**
      * Mobile no / device id: the live CBS value (mfa.user.mobile-sql / device-sql) when configured and present,
-     * otherwise the value stored on MFA_USER (from the import, or entered on the admin page).
+     * otherwise the value stored on MFA_USER (from the import, or entered on the admin page). A failing lookup
+     * (bad SQL, missing grant, CBS down) is logged and also falls back to MFA_USER.
      */
-    private String contact(Connection c, String lookupSql, String stored, String userCode) throws SQLException {
-        String live = lookupSql == null ? null : dao.lookupContact(c, lookupSql, userCode);
+    private String contact(Connection c, String lookupSql, String stored, String userCode) {
+        String live = null;
+        if (lookupSql != null) {
+            try {
+                live = dao.lookupContact(c, lookupSql, userCode);
+            } catch (SQLException e) {
+                LOG.log(Level.WARNING, "Contact lookup failed for user " + userCode + ", using MFA_USER value", e);
+            }
+        }
         return live != null ? live : stored;
     }
 

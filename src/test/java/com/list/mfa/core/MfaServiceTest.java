@@ -234,10 +234,19 @@ class MfaServiceTest {
     }
 
     @Test
-    void brokenLookupIsAnInternalErrorNotAnException() {
-        // POLY tables do not exist here
-        MfaService m = service(TestDb.settings().userMobileSql(MOBILE_SQL).build());
-        assertEquals(ResultCode.INTERNAL_ERROR, m.initiate("EFT", "EFTUSER1", "LOGIN", IP).getCode());
+    void brokenLookupFallsBackToMfaUser() throws Exception {
+        // POLY tables do not exist here -> MFA_USER values are used
+        MfaService m = serviceWithFakeQr(TestDb.settings().userMobileSql(MOBILE_SQL).userDeviceSql(DEVICE_SQL).build());
+
+        assertEquals(ResultCode.OTP_SENT, m.initiate("EFT", "EFTUSER1", "LOGIN", IP).getCode());
+        assertEquals("9999999999", db.query("SELECT SOQ_MOBILENO FROM SMSBANK.SMSOUTQUEUE"));
+
+        assertEquals(ResultCode.QR_GENERATED, m.initiate("EFT", "EFTUSER2", "LOGIN", IP).getCode());
+        assertTrue(qrPayloads.get(0).matches("\\d{6}\\|DEVICE-001\\|EFTUSER2\\|EFT"), qrPayloads.get(0));
+
+        // Broken lookup and nothing stored
+        db.update("UPDATE MFA_USER SET DEVICE_ID = NULL WHERE USER_ID = 2");
+        assertEquals(ResultCode.DEVICE_NOT_REGISTERED, m.initiate("EFT", "EFTUSER2", "LOGIN", IP).getCode());
     }
 
     @Test
