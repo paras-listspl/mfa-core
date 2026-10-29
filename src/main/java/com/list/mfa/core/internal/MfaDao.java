@@ -210,6 +210,20 @@ public class MfaDao {
         }
     }
 
+    /** USER_ID of every user whose code contains filter (case-insensitive; blank = all), as in listUsers. */
+    public List<Long> userIds(Connection c, String filter) throws SQLException {
+        List<Long> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT USER_ID FROM MFA_USER WHERE UPPER(USER_CODE) LIKE ?")) {
+            ps.setString(1, "%" + (filter == null ? "" : filter.trim().toUpperCase()) + "%");
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getLong(1));
+                }
+            }
+        }
+        return out;
+    }
+
     /** USER_CODE -> {USER_ID, MOBILE_NO, DEVICE_ID} for every MFA user (for the import). */
     public Map<String, Object[]> allUsers(Connection c) throws SQLException {
         Map<String, Object[]> out = new LinkedHashMap<>();

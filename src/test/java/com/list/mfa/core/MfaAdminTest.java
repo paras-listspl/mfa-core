@@ -138,6 +138,41 @@ class MfaAdminTest {
     }
 
     @Test
+    void importCanEnrolWithAGivenAuthType() throws Exception {
+        db.update("INSERT INTO POLY.USERSMSTR VALUES ('NEWUSER', 'C003', NULL)");
+        db.update("INSERT INTO POLY.CUSTOMERMASTER VALUES ('C003', '9000000003', NULL)");
+
+        assertEquals(3, admin.importFromCbs("AML", "LOGIN", "no_auth", IP).getEnrolled());
+        assertEquals("NO_AUTH", admin.listUsers("EFTUSER2", 10).get(0).authFor("AML", "LOGIN"), "even with a device");
+        assertEquals(ResultCode.NOT_REQUIRED, mfa.initiate("AML", "NEWUSER", "LOGIN", IP).getCode());
+        assertEquals("SMS_OTP", admin.listUsers("EFTUSER1", 10).get(0).authFor("EFT", "LOGIN"),
+                "other apps untouched");
+        assertEquals(1, db.count("SELECT COUNT(*) FROM MFA_AUDIT WHERE EVENT = 'ADMIN_IMPORT' "
+                + "AND DETAILS LIKE '%as NO_AUTH'"));
+
+        assertThrows(IllegalArgumentException.class, () -> admin.importFromCbs("AML", "LOGIN", "EMAIL_OTP", IP));
+    }
+
+    @Test
+    void bulkSetAuthCoversMatchingUsers() throws Exception {
+        assertEquals(3, admin.setAuthForAll("", "eft", "login", "NO_AUTH", IP));
+        for (User u : admin.listUsers("", 50)) {
+            assertEquals("NO_AUTH", u.authFor("EFT", "LOGIN"), u.getUserCode());
+        }
+        assertEquals(ResultCode.NOT_REQUIRED, mfa.initiate("EFT", "EFTUSER3", "LOGIN", IP).getCode());
+
+        assertEquals(1, admin.setAuthForAll("user2", "EFT", "LOGIN", "LEGACY_QR", IP));
+        assertEquals("LEGACY_QR", admin.listUsers("EFTUSER2", 10).get(0).authFor("EFT", "LOGIN"));
+        assertEquals("NO_AUTH", admin.listUsers("EFTUSER1", 10).get(0).authFor("EFT", "LOGIN"));
+
+        assertEquals(3, admin.setAuthForAll(null, "EFT", "LOGIN", null, IP));
+        assertEquals(ResultCode.USER_NOT_ENROLLED, mfa.initiate("EFT", "EFTUSER1", "LOGIN", IP).getCode());
+
+        assertEquals(3, db.count("SELECT COUNT(*) FROM MFA_AUDIT WHERE EVENT = 'ADMIN_BULK_AUTH'"));
+        assertThrows(IllegalArgumentException.class, () -> admin.setAuthForAll("", "EFT", "LOGIN", "BIOMETRIC", IP));
+    }
+
+    @Test
     void importNeedsTheQuery() {
         MfaAdmin a = new MfaAdmin(db.ds::getConnection, TestDb.settings().adminPassword(PASSWORD).build());
         assertFalse(a.isImportAvailable());

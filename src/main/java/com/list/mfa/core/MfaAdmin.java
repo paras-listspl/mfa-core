@@ -128,10 +128,7 @@ public class MfaAdmin {
         String user = requireUser(userCode);
         String app = requireApp(appCode);
         String purp = requirePurpose(purpose);
-        String type = authType == null || authType.isBlank() ? null : authType.trim().toUpperCase(Locale.ROOT);
-        if (type != null && !AUTH_TYPES.contains(type)) {
-            throw new IllegalArgumentException("Auth type must be one of " + AUTH_TYPES);
-        }
+        String type = optionalAuthType(authType);
         withConnection(c -> {
             long id = userId(c, user);
             if (type == null) {
@@ -144,6 +141,35 @@ public class MfaAdmin {
                     type == null ? "disabled" : "set " + type));
             return null;
         });
+    }
+
+    /**
+     * {@link #setAuth} for every user whose code contains filter (case-insensitive; blank = all users), in one
+     * transaction, e.g. to put everyone on NO_AUTH for an app. Users without a row for app + purpose get one.
+     *
+     * @return the number of users changed
+     */
+    public int setAuthForAll(String filter, String appCode, String purpose, String authType, String clientIp) {
+        String app = requireApp(appCode);
+        String purp = requirePurpose(purpose);
+        String type = optionalAuthType(authType);
+        String f = filter == null ? "" : filter.trim();
+        int count = withConnection(c -> inTx(c, tx -> {
+            List<Long> ids = dao.userIds(tx, f);
+            for (long id : ids) {
+                if (type == null) {
+                    dao.disableConfig(tx, id, app, purp);
+                } else {
+                    dao.upsertConfig(tx, id, app, purp, type, true);
+                }
+            }
+            dao.audit(tx, new AuditEntry(null, app, null, purp, type, "ADMIN_BULK_AUTH", "OK", clientIp,
+                    (type == null ? "disabled" : "set " + type) + " for " + ids.size() + " users"
+                            + (f.isEmpty() ? "" : " matching " + f)));
+            return ids.size();
+        }));
+        LOG.log(Level.INFO, "MFA bulk auth " + app + "/" + purp + " -> " + type + ": " + count + " users");
+        return count;
     }
 
     /** Activates or deactivates a user for every app (an inactive user fails with USER_INACTIVE). */
@@ -256,11 +282,21 @@ public class MfaAdmin {
      * new codes are added as active, existing ones get the CBS mobile / device (status kept). Rows with neither a
      * mobile nor a device are skipped, as are duplicates (first row wins).
      *
-     * @param enrollApp     optional: also enrol each imported user for this app (QR if a device id is known, else
-     *                      SMS), but only where the user has no row for app + purpose yet
+     * @param enrollApp     optional: also enrol each imported user for this app, but only where the user has no row
+     *                      for app + purpose yet
      * @param enrollPurpose LOGIN (default) or AUTHORIZE
      */
     public ImportResult importFromCbs(String enrollApp, String enrollPurpose, String clientIp) {
+        return importFromCbs(enrollApp, enrollPurpose, null, clientIp);
+    }
+
+    /**
+     * {@link #importFromCbs(String, String, String)} with the factor new enrolments get.
+     *
+     * @param enrollAuthType one of {@link #AUTH_TYPES}, e.g. NO_AUTH; blank = QR if a device id is known, else SMS
+     */
+    public ImportResult importFromCbs(String enrollApp, String enrollPurpose, String enrollAuthType,
+                                      String clientIp) {
         String importSql = settings.getUserImportSql();
         if (importSql == null) {
             throw new IllegalStateException("Import is not configured (mfa.user.import-sql)");
@@ -268,6 +304,7 @@ public class MfaAdmin {
         String app = enrollApp == null || enrollApp.isBlank() ? null : requireApp(enrollApp);
         String purp = app == null ? null
                 : requirePurpose(enrollPurpose == null || enrollPurpose.isBlank() ? MfaService.LOGIN : enrollPurpose);
+        String fixedType = optionalAuthType(enrollAuthType);
         ImportResult result = withConnection(c -> {
             List<CbsUser> rows = dao.readCbsUsers(c, importSql);
             Map<String, Object[]> existing = dao.allUsers(c);
@@ -298,15 +335,16 @@ public class MfaAdmin {
                             updated++;
                         }
                     }
-                    if (app != null && dao.insertConfigIfMissing(tx, id, app, purp,
-                            device != null ? "LEGACY_QR" : "SMS_OTP")) {
+                    String type = fixedType != null ? fixedType : device != null ? "LEGACY_QR" : "SMS_OTP";
+                    if (app != null && dao.insertConfigIfMissing(tx, id, app, purp, type)) {
                         enrolled++;
                     }
                 }
                 return new ImportResult(rows.size(), inserted, updated, unchanged, skipped, enrolled);
             });
         });
-        audit(null, app, null, purp, "ADMIN_IMPORT", "OK", clientIp, result.toString());
+        audit(null, app, null, purp, "ADMIN_IMPORT", "OK", clientIp,
+                result + (app != null && fixedType != null ? " as " + fixedType : ""));
         LOG.log(Level.INFO, "MFA import from CBS: " + result);
         return result;
     }
@@ -419,6 +457,15 @@ public class MfaAdmin {
             throw new IllegalArgumentException("Purpose must be one of " + PURPOSES);
         }
         return p;
+    }
+
+    /** Null for blank, else one of AUTH_TYPES (upper-cased). */
+    private static String optionalAuthType(String authType) {
+        String t = authType == null || authType.isBlank() ? null : authType.trim().toUpperCase(Locale.ROOT);
+        if (t != null && !AUTH_TYPES.contains(t)) {
+            throw new IllegalArgumentException("Auth type must be one of " + AUTH_TYPES);
+        }
+        return t;
     }
 
     private static int len(String s) {

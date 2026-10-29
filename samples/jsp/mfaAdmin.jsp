@@ -150,10 +150,19 @@
 				}
 				else if ("import".equals(action))
 				{
-					MfaAdmin.ImportResult r = admin.importFromCbs(request.getParameter("enrollApp"), purpose, ip);
+					MfaAdmin.ImportResult r = admin.importFromCbs(request.getParameter("enrollApp"), purpose,
+							request.getParameter("enrollAuthType"), ip);
 					flash = "Import from CBS: " + r.getRead() + " read, " + r.getInserted() + " added, " + r.getUpdated()
 							+ " updated, " + r.getUnchanged() + " unchanged, " + r.getSkipped() + " skipped, "
 							+ r.getEnrolled() + " enrolled";
+				}
+				else if ("bulkAuth".equals(action))
+				{
+					String app = request.getParameter("app");
+					String type = request.getParameter("authType");
+					int n = admin.setAuthForAll(q, app, purpose, type, ip);
+					flash = n + " users" + (q.isEmpty() ? "" : " matching " + q) + " / " + app + " / " + purpose + ": "
+							+ (type == null || type.isEmpty() ? "not enrolled" : type);
 				}
 				else
 				{
@@ -279,9 +288,31 @@
 					<option value="">(no enrolment)</option>
 					<% for (String a : apps) { %><option value="<%= h(a) %>"><%= h(a) %></option><% } %>
 				</select>
-				<%= h(purpose) %> (QR if device id, else SMS; existing rows untouched)
+				<%= h(purpose) %> as
+				<select name="enrollAuthType">
+					<option value="">QR if device id, else SMS</option>
+					<% for (String t : MfaAdmin.AUTH_TYPES) { %><option><%= t %></option><% } %>
+				</select>
+				(existing rows untouched)
 			</label>
 			<button>Import</button>
+		</form>
+	</div>
+	<% } %>
+
+	<% if (!apps.isEmpty()) { %>
+	<div class="card">
+		<form method="post" class="inline" onsubmit="return confirm('Change the factor for every <%= q.isEmpty() ? "" : "matching " %>user?');">
+			<input type="hidden" name="action" value="bulkAuth">
+			<input type="hidden" name="csrf" value="<%= h(csrf) %>">
+			<b>Bulk set</b> for <%= q.isEmpty() ? "all users" : "all users matching <b>" + h(q) + "</b>" %>:
+			<select name="app"><% for (String a : apps) { %><option value="<%= h(a) %>"><%= h(a) %></option><% } %></select>
+			/ <%= h(purpose) %> to
+			<select name="authType">
+				<% for (String t : MfaAdmin.AUTH_TYPES) { %><option<%= sel(t, "NO_AUTH") %>><%= t %></option><% } %>
+				<option value="">- not enrolled -</option>
+			</select>
+			<button>Apply</button>
 		</form>
 	</div>
 	<% } %>
