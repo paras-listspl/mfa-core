@@ -264,6 +264,49 @@ class MfaAdminTest {
     }
 
     @Test
+    void adminEditIsRefusedWhenTheSourceHasAValue() throws Exception {
+        db.update("INSERT INTO POLY.USERSMSTR VALUES ('QRONLY', NULL, 'DEV-9')");
+        MfaAdmin live = new MfaAdmin(db.ds::getConnection, TestDb.settings()
+                .userMobileSql("SELECT REG_MOBILENO FROM POLY.CUSTOMERMASTER WHERE CUSTOMERID = "
+                        + "(SELECT USM_CUSTCODE FROM POLY.USERSMSTR WHERE USM_CODE = ?)")
+                .userDeviceSql("SELECT USM_DEVICEID FROM POLY.USERSMSTR WHERE USM_CODE = ?").build());
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> live.setDevice("EFTUSER2", "DEV-NEW", IP));
+        assertTrue(e.getMessage().contains("Device id for EFTUSER2"), e.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> live.setMobile("EFTUSER1", "9000000001", IP));
+        assertEquals("DEVICE-001", db.query("SELECT DEVICE_ID FROM MFA_USER WHERE USER_CODE = 'EFTUSER2'"));
+        assertEquals(0, db.count("SELECT COUNT(*) FROM MFA_AUDIT WHERE EVENT = 'ADMIN_SET_CONTACT'"));
+
+        // Blank in the source: the admin's value is the one used at login, so it is saved
+        live.setMobile("QRONLY", "9822055555", IP);
+        assertEquals("9822055555", db.query("SELECT MOBILE_NO FROM MFA_USER WHERE USER_CODE = 'QRONLY'"));
+    }
+
+    @Test
+    void adminEditIsSavedWhenTheLookupFails() throws Exception {
+        MfaAdmin broken = new MfaAdmin(db.ds::getConnection, TestDb.settings()
+                .userDeviceSql("SELECT X FROM POLY.NO_SUCH_TABLE WHERE USM_CODE = ?").build());
+
+        broken.setDevice("EFTUSER2", "DEV-NEW", IP);
+        assertEquals("DEV-NEW", db.query("SELECT DEVICE_ID FROM MFA_USER WHERE USER_CODE = 'EFTUSER2'"));
+    }
+
+    @Test
+    void adminCanAddAUserWithNeitherValueForNoAuth() throws Exception {
+        admin.addUser("NOCONTACT", IP);
+        assertTrue(admin.listUsers("NOCONTACT", 5).get(0).isActive());
+        assertEquals(ResultCode.USER_NOT_ENROLLED, mfa.initiate("EFT", "NOCONTACT", "LOGIN", IP).getCode());
+
+        admin.setAuth("NOCONTACT", "EFT", "LOGIN", "NO_AUTH", IP);
+        assertEquals(ResultCode.NOT_REQUIRED, mfa.initiate("EFT", "NOCONTACT", "LOGIN", IP).getCode());
+        assertEquals(1, db.count("SELECT COUNT(*) FROM MFA_AUDIT WHERE EVENT = 'ADMIN_ADD_USER' AND CLIENT_IP = ?", IP));
+
+        assertThrows(IllegalArgumentException.class, () -> admin.addUser("NOCONTACT", IP));
+        assertThrows(IllegalArgumentException.class, () -> admin.addUser("  ", IP));
+    }
+
+    @Test
     void badMobileOrDeviceIsRejected() {
         for (String bad : new String[]{"", "12345", "98220abcde", "+12", "1234567890123456"}) {
             assertThrows(IllegalArgumentException.class, () -> admin.setMobile("EFTUSER1", bad, IP), bad);

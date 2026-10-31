@@ -184,9 +184,26 @@ public class MfaAdmin {
     }
 
     /**
-     * Sets the mobile no stored on MFA_USER (used when CBS has none). Creates the user (active, not enrolled) when the
-     * code is not in MFA yet, e.g. a CBS user with neither a mobile no nor a device id. Digits only, optional leading
-     * +, 10-15 characters; spaces and dashes are dropped.
+     * Adds a user (active, not enrolled) with neither a mobile no nor a device id, e.g. for NO_AUTH: the user can then
+     * be enrolled like any other. An SMS_OTP / LEGACY_QR login still needs a live value or one set later.
+     */
+    public void addUser(String userCode, String clientIp) {
+        String user = requireUser(userCode);
+        withConnection(c -> {
+            if (dao.findUserId(c, user) != null) {
+                throw new IllegalArgumentException("User " + user + " already exists");
+            }
+            dao.insertUser(c, new CbsUser(user, null, null));
+            dao.audit(c, new AuditEntry(null, null, user, null, null, "ADMIN_ADD_USER", "OK", clientIp,
+                    "no mobile / device"));
+            return null;
+        });
+    }
+
+    /**
+     * Sets the mobile no stored on MFA_USER (used when CBS has none). Refused when mfa.user.mobile-sql returns a value,
+     * because that value is the one used at login. Creates the user (active, not enrolled) when the code is not in MFA
+     * yet. Digits only, optional leading +, 10-15 characters; spaces and dashes are dropped.
      */
     public void setMobile(String userCode, String mobileNo, String clientIp) {
         String user = requireUser(userCode);
@@ -197,7 +214,10 @@ public class MfaAdmin {
         saveContact(user, mobile, null, clientIp);
     }
 
-    /** Sets the QR device id stored on MFA_USER (used when CBS has none). Creates the user like {@link #setMobile}. */
+    /**
+     * Sets the QR device id stored on MFA_USER (used when source has none). Refused and creates the user like
+     * {@link #setMobile}, with mfa.user.device-sql as the live source.
+     */
     public void setDevice(String userCode, String deviceId, String clientIp) {
         String user = requireUser(userCode);
         String device = deviceId == null ? "" : deviceId.trim();
@@ -208,7 +228,12 @@ public class MfaAdmin {
     }
 
     private void saveContact(String user, String mobile, String device, String clientIp) {
+        String lookupSql = mobile != null ? settings.getUserMobileSql() : settings.getUserDeviceSql();
         withConnection(c -> {
+            if (hasLiveValue(c, lookupSql, user)) {
+                throw new IllegalArgumentException((mobile != null ? "Mobile no" : "Device id") + " for " + user
+                        + " comes from the source system and can't be changed here. Update it there.");
+            }
             Long id = dao.findUserId(c, user);
             boolean created = id == null;
             if (created) {
@@ -223,6 +248,19 @@ public class MfaAdmin {
                             : "device " + device)));
             return null;
         });
+    }
+
+    /** A failing lookup counts as no value: the login falls back to MFA_USER then too. */
+    private boolean hasLiveValue(Connection c, String lookupSql, String user) {
+        if (lookupSql == null) {
+            return false;
+        }
+        try {
+            return dao.lookupContact(c, lookupSql, user) != null;
+        } catch (SQLException e) {
+            LOG.log(Level.WARNING, "Contact lookup failed for user " + user + ", saving MFA_USER value", e);
+            return false;
+        }
     }
 
     // =================================================================== import
@@ -417,7 +455,7 @@ public class MfaAdmin {
     private long userId(Connection c, String userCode) throws SQLException {
         Long id = dao.findUserId(c, userCode);
         if (id == null) {
-            throw new IllegalArgumentException("No MFA user " + userCode + " (import it from CBS first)");
+            throw new IllegalArgumentException("No MFA user " + userCode + " (import or add it first)");
         }
         return id;
     }

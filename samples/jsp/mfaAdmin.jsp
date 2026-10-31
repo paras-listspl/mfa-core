@@ -141,7 +141,7 @@
 					boolean hasMobile = mobile != null && !mobile.trim().isEmpty();
 					boolean hasDevice = device != null && !device.trim().isEmpty();
 					if (!hasMobile && !hasDevice)
-						throw new IllegalArgumentException("Enter a mobile no and/or a QR device id");
+						admin.addUser(user, ip);
 					if (hasMobile)
 						admin.setMobile(user, mobile, ip);
 					if (hasDevice)
@@ -269,7 +269,7 @@
 		<form method="post" class="inline" autocomplete="off">
 			<input type="hidden" name="action" value="addUser">
 			<input type="hidden" name="csrf" value="<%= h(csrf) %>">
-			<b>Add / update user</b> (when the source system has no mobile no or device id; its values still win where present):
+			<b>Add / update user</b> (a value the source system has can't be changed here; leave both blank to add a user for NO_AUTH):
 			<label>&nbsp;User code <input name="user" size="14" maxlength="50" required></label>
 			<label>&nbsp;Mobile no <input name="mobile" size="14" maxlength="16" inputmode="tel"></label>
 			<label>&nbsp;QR device id <input name="device" size="16" maxlength="100"></label>

@@ -70,13 +70,15 @@ all apps share the MFA database. It is installed in EFT_INDIRECT_UI as `jsplib/m
   Each wrong password is delayed by 2 seconds and audited. The session id changes on login.
 - **Users:** search by user code. Per app, set the factor (SMS_OTP / LEGACY_QR / NO_AUTH / not enrolled), or
   activate / deactivate a user.
-- **Mobile no / QR device id:** add or change them per user. **Add / update user** also creates a user the import did not
-  provide (e.g. a user with neither); enrol it for an app afterwards. Mobile numbers must be 10–15 digits, with an
-  optional leading `+`; spaces and dashes are removed.
+- **Mobile no / QR device id:** add or change them per user. A save is refused when `mfa.user.mobile-sql` /
+  `mfa.user.device-sql` returns a value for that user, because that value is the one used at login: update it in the
+  source system instead. Mobile numbers must be 10–15 digits, with an optional leading `+`; spaces and dashes are removed.
+- **Add / update user:** also creates a user the import did not provide; enrol it for an app afterwards. Leave mobile
+  no and device id blank to add a user with neither, e.g. for NO_AUTH.
 - **Import users:** uses `mfa.user.import-sql`, with optional enrolment.
 - **Safety:** all changes are POST, protected by a per-session CSRF token, with redirect-after-post. Every change writes
-  an `MFA_AUDIT` row (`ADMIN_LOGIN`, `ADMIN_IMPORT`, `ADMIN_SET_AUTH`, `ADMIN_STATUS`, `ADMIN_SET_CONTACT` with a masked
-  number).
+  an `MFA_AUDIT` row (`ADMIN_LOGIN`, `ADMIN_IMPORT`, `ADMIN_SET_AUTH`, `ADMIN_STATUS`, `ADMIN_ADD_USER`, `ADMIN_SET_CONTACT` with
+  a masked number).
 - The apps listed come from `mfa.admin.apps`, plus any code already in use.
 
 **Which mobile number / device id is used.** The library checks two sources, in order:
