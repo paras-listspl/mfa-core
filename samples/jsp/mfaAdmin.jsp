@@ -236,7 +236,7 @@
 	try
 	{
 		apps = admin.appCodes();
-		users = admin.listUsers(q, 200);
+		users = admin.listUsers(q, 1000);
 		total = admin.countUsers();
 	}
 	catch (IllegalStateException e)
@@ -262,7 +262,7 @@
 			</label>
 			<button>Search</button>
 		</form>
-		<span class="muted">&nbsp; showing <%= users.size() %> of <%= total %> users (max 200)</span>
+		<span class="muted">&nbsp; showing <%= users.size() %> of <%= total %> users (max 1000)</span>
 	</div>
 
 	<div class="card">
