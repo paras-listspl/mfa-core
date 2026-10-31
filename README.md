@@ -52,7 +52,8 @@ GRANT SELECT ON POLY.CUSTOMERMASTER TO <the MFA DB user>;
 
 There is no app table: an app exists once users have config rows for its code.
 
-**Users come from CBS.** Use **Import from CBS** on the admin page, or run
+**Users come from the source in each module's `mfa.user.import-sql`** (CBS for EFT, AML and CIBIL). Use
+**Import users** on the admin page. For CBS you can instead run
 [db/import-users-from-cbs.sql](db/import-users-from-cbs.sql). Both add every `POLY.USERSMSTR` user that has a mobile no
 (`POLY.CUSTOMERMASTER.REG_MOBILENO` via `USM_CUSTCODE`) or a QR device id (`USM_DEVICEID`). Re-running takes the
 mobile and device from CBS where CBS has them, keeps a value entered on the admin page where CBS is blank, and keeps
@@ -69,10 +70,10 @@ all apps share the MFA database. It is installed in EFT_INDIRECT_UI as `jsplib/m
   Each wrong password is delayed by 2 seconds and audited. The session id changes on login.
 - **Users:** search by user code. Per app, set the factor (SMS_OTP / LEGACY_QR / NO_AUTH / not enrolled), or
   activate / deactivate a user.
-- **Mobile no / QR device id:** add or change them per user. **Add / update user** also creates a user CBS did not
-  provide (e.g. a CBS user with neither); enrol it for an app afterwards. Mobile numbers must be 10–15 digits, with an
+- **Mobile no / QR device id:** add or change them per user. **Add / update user** also creates a user the import did not
+  provide (e.g. a user with neither); enrol it for an app afterwards. Mobile numbers must be 10–15 digits, with an
   optional leading `+`; spaces and dashes are removed.
-- **Import from CBS:** uses `mfa.user.import-sql`, with optional enrolment.
+- **Import users:** uses `mfa.user.import-sql`, with optional enrolment.
 - **Safety:** all changes are POST, protected by a per-session CSRF token, with redirect-after-post. Every change writes
   an `MFA_AUDIT` row (`ADMIN_LOGIN`, `ADMIN_IMPORT`, `ADMIN_SET_AUTH`, `ADMIN_STATUS`, `ADMIN_SET_CONTACT` with a masked
   number).
@@ -245,7 +246,7 @@ samples/jsp/                    mfa-start.jsp, mfa-otp.jsp, mfaAdmin.jsp (admin 
 src/main/java/com/list/mfa/core/
   Mfa                           static entry point for JSPs: get() / init(...)
   MfaService                    initiate, verify, ping
-  MfaAdmin                      admin page operations: users, factor per app, status, CBS import
+  MfaAdmin                      admin page operations: users, factor per app, status, user import
   MfaSettings                   mfa.* settings: fromProperties() or builder()
   MfaResult, ResultCode         what the host checks
   ConnectionProvider            () -> Connection, for the host's own connection helper
