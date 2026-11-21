@@ -9,7 +9,10 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -52,6 +55,9 @@ public final class Mfa {
 
     private static volatile Pair instance;
 
+    /** Where the last {@link #loadProperties()} read from, for the startup log line. */
+    private static volatile String configSource = "unknown";
+
     private Mfa() {
     }
 
@@ -70,7 +76,8 @@ public final class Mfa {
         if (p == null) {
             synchronized (Mfa.class) {
                 if (instance == null) {
-                    instance = create(loadProperties(), null);
+                    Properties props = loadProperties();
+                    instance = create(props, null, configSource);
                 }
                 p = instance;
             }
@@ -79,8 +86,10 @@ public final class Mfa {
     }
 
     /** mfa.properties for settings, the app's own connections for the database. */
-    public static MfaService init(ConnectionProvider db) {
-        return init(loadProperties(), db);
+    public static synchronized MfaService init(ConnectionProvider db) {
+        Properties props = loadProperties();
+        instance = create(props, db, configSource);
+        return instance.service;
     }
 
     /** Settings and database from the given properties (mfa.db.jndi or mfa.db.url). */
@@ -90,7 +99,7 @@ public final class Mfa {
 
     /** Replaces the shared service. db may be null to use mfa.db.* from props. */
     public static synchronized MfaService init(Properties props, ConnectionProvider db) {
-        instance = create(props, db);
+        instance = create(props, db, "Properties passed to Mfa.init");
         return instance.service;
     }
 
@@ -99,13 +108,32 @@ public final class Mfa {
         instance = null;
     }
 
-    private static Pair create(Properties props, ConnectionProvider db) {
+    private static Pair create(Properties props, ConnectionProvider db, String source) {
         MfaSettings settings = MfaSettings.fromProperties(props);
         ConnectionProvider provider = db != null ? db : providerFrom(settings);
         Pair p = new Pair(new MfaService(provider, settings), new MfaAdmin(provider, settings));
-        LOG.log(Level.INFO, "MFA library ready: db=" + (db != null ? "host ConnectionProvider" : provider)
-                + ", " + settings);
+        LOG.log(Level.INFO, "MFA library ready: config=" + source
+                + ", db=" + (db != null ? "host ConnectionProvider" : provider) + ", " + settings);
+        checkConnection(provider, source);
         return p;
+    }
+
+    /**
+     * Opens one connection right away so a wrong mfa.db.* shows up as a single clear line at startup instead of
+     * a stack trace on every request. Never fails the startup: the database may simply be down for now.
+     */
+    private static void checkConnection(ConnectionProvider provider, String source) {
+        try (Connection c = provider.getConnection()) {
+            LOG.log(Level.INFO, "MFA database connection OK");
+        } catch (SQLException | RuntimeException e) {
+            Throwable root = e;
+            while (root.getCause() != null && root.getCause() != root) {
+                root = root.getCause();
+            }
+            LOG.log(Level.WARNING, "MFA database connection FAILED: " + e.getMessage()
+                    + (root != e ? " (cause: " + root + ")" : "")
+                    + ". Check mfa.db.* in " + source + ", then restart");
+        }
     }
 
     private static ConnectionProvider providerFrom(MfaSettings s) {
@@ -137,12 +165,22 @@ public final class Mfa {
             } catch (IOException e) {
                 throw new IllegalStateException("Cannot read MFA config " + file.toAbsolutePath(), e);
             }
+            configSource = file.toAbsolutePath() + " (from " + (System.getProperty(CONFIG_PROPERTY) != null
+                    && !System.getProperty(CONFIG_PROPERTY).isBlank() ? "-D" + CONFIG_PROPERTY : CONFIG_ENV) + ")";
             return p;
         }
         ClassLoader cl = Thread.currentThread().getContextClassLoader();
-        InputStream in = cl == null ? null : cl.getResourceAsStream(CONFIG_RESOURCE);
-        if (in == null) {
-            in = Mfa.class.getClassLoader().getResourceAsStream(CONFIG_RESOURCE);
+        URL where = cl == null ? null : cl.getResource(CONFIG_RESOURCE);
+        if (where == null) {
+            where = Mfa.class.getClassLoader().getResource(CONFIG_RESOURCE);
+        }
+        InputStream in = null;
+        if (where != null) {
+            try {
+                in = where.openStream();
+            } catch (IOException e) {
+                throw new IllegalStateException("Cannot read " + where, e);
+            }
         }
         if (in == null) {
             throw new IllegalStateException(CONFIG_RESOURCE + " not found: put it in WEB-INF/classes, or start with -D"
@@ -153,6 +191,7 @@ public final class Mfa {
         } catch (IOException e) {
             throw new IllegalStateException("Cannot read " + CONFIG_RESOURCE + " from the class path", e);
         }
+        configSource = where.toString();
         return p;
     }
 

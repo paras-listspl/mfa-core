@@ -1,5 +1,7 @@
 package com.list.mfa.core;
 
+import com.list.mfa.core.internal.OracleUrls;
+
 import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -17,6 +19,8 @@ import java.util.regex.Pattern;
  * variables (e.g. {@code mfa.db.password=${MFA_DB_PASSWORD}}).
  */
 public final class MfaSettings {
+
+    private static final System.Logger LOG = System.getLogger(MfaSettings.class.getName());
 
     // ---------- DB (all optional: the host may pass its own ConnectionProvider instead) ----------
     private final String dbJndi;
@@ -50,7 +54,7 @@ public final class MfaSettings {
 
     private MfaSettings(Builder b) {
         this.dbJndi = blankToNull(b.dbJndi);
-        this.dbUrl = blankToNull(b.dbUrl);
+        this.dbUrl = dbUrl(blankToNull(b.dbUrl));
         this.dbUser = blankToNull(b.dbUser);
         this.dbPassword = b.dbPassword;
         this.dbDriver = blankToNull(b.dbDriver);
@@ -410,6 +414,26 @@ public final class MfaSettings {
         }
         m.appendTail(out);
         return blankToNull(out.toString().trim());
+    }
+
+    /**
+     * mfa.db.url with common Oracle mistakes fixed (see {@link OracleUrls}); a WARNING names the correction so the
+     * file can be fixed too.
+     */
+    private static String dbUrl(String url) {
+        if (url == null) {
+            return null;
+        }
+        String fixed = OracleUrls.normalize(url);
+        if (!fixed.regionMatches(true, 0, "jdbc:", 0, 5)) {
+            throw new IllegalStateException("mfa.db.url must be a JDBC URL, e.g. "
+                    + "jdbc:oracle:thin:@host:1521:SID or jdbc:oracle:thin:@//host:1521/SERVICE (got '" + url + "')");
+        }
+        if (!fixed.equals(url)) {
+            LOG.log(System.Logger.Level.WARNING, "mfa.db.url '" + url + "' corrected to '" + fixed
+                    + "'; put the corrected value in mfa.properties");
+        }
+        return fixed;
     }
 
     /** Optional lookup query: exactly one ? (the external user id). */
