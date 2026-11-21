@@ -38,6 +38,23 @@ class MfaSettingsTest {
     }
 
     @Test
+    void dbUrlMistakesAreCorrected() {
+        Properties p = minimal();
+        p.setProperty("mfa.db.url", "jdbc:oracle:thin:@//172.21.80.121:1521:vitthal");
+        assertEquals("jdbc:oracle:thin:@172.21.80.121:1521:vitthal", MfaSettings.fromProperties(p).getDbUrl());
+        p.setProperty("mfa.db.url", "172.21.80.121:1521:vitthal");
+        assertEquals("jdbc:oracle:thin:@172.21.80.121:1521:vitthal", MfaSettings.fromProperties(p).getDbUrl());
+    }
+
+    @Test
+    void dbUrlThatIsNotJdbcIsRejected() {
+        Properties p = minimal();
+        p.setProperty("mfa.db.url", "172.21.80.121 vitthal");
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> MfaSettings.fromProperties(p));
+        assertTrue(e.getMessage().contains("must be a JDBC URL"), e.getMessage());
+    }
+
+    @Test
     void allKeysAreRead() {
         Properties p = minimal();
         p.setProperty("mfa.db.jndi", " java:comp/env/jdbc/MFA ");

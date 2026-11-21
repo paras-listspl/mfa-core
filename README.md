@@ -122,6 +122,13 @@ OTP length, expiry, max attempts and the SMS text are not in this file. They sta
 **Database options:**
 - **(A) JNDI:** `mfa.db.jndi=java:comp/env/jdbc/MFA`, with a pooled `<Resource>` in the app's `context.xml`.
 - **(B) URL:** `mfa.db.url/user/password`. Opens a new connection per call (no pool), so only use it for low volume.
+  Use `jdbc:oracle:thin:@HOST:1521:SID` for a SID (the form in the app's INI `DBAddress`) or
+  `jdbc:oracle:thin:@//HOST:1521/SERVICE` for a service name. A bare `HOST:1521:SID` is accepted, and the
+  mixed `@//HOST:1521:SID` (which fails with `UnknownHostException: //HOST`) is corrected with a WARNING.
+  If the listener rejects the name in the configured form (ORA-12505 for a SID, ORA-12514 for a service), the
+  same host, port and name are tried once in the other form; if that connects it is kept, with a WARNING naming
+  the value to put in the file. Other errors (wrong password, host down) are never retried.
+  On first use the log names the file it read (`config=...`) and reports `MFA database connection OK` or `FAILED`.
 - **(C) Reuse the app's own connection helper** (recommended when the app has one). Leave `mfa.db.*` empty and
   call once at startup, e.g. in a servlet's `init()` or a `ServletContextListener`:
   ```java
