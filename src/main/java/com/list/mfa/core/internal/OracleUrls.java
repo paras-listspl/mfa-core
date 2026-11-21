@@ -74,9 +74,13 @@ public final class OracleUrls {
     }
 
     /**
-     * True for the listener errors that mean "this name is not known in this form": ORA-12505 (SID unknown) and
-     * ORA-12514 (service unknown). Anything else (bad password, host down) is a real failure and must not
-     * trigger a retry in the other form.
+     * True for the errors that mean "this address form does not work here", so the other form is worth one try:
+     * <ul>
+     *   <li>ORA-12505 (listener does not know the SID) and ORA-12514 (does not know the service name);</li>
+     *   <li>"NL Exception was generated": the driver could not parse the address at all, before any network
+     *       traffic (seen with ojdbc6 on {@code @//host:port/service}).</li>
+     * </ul>
+     * Anything else (bad password, host down) is a real failure and must not trigger a retry in the other form.
      */
     public static boolean isUnknownName(Throwable e) {
         for (Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
@@ -87,7 +91,8 @@ public final class OracleUrls {
                 }
             }
             String msg = t.getMessage();
-            if (msg != null && (msg.contains("ORA-12505") || msg.contains("ORA-12514"))) {
+            if (msg != null && (msg.contains("ORA-12505") || msg.contains("ORA-12514")
+                    || msg.contains("NL Exception was generated"))) {
                 return true;
             }
         }

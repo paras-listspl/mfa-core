@@ -78,6 +78,27 @@ class DriverManagerProviderTest {
     }
 
     @Test
+    void addressParseFailureFallsBackToSid() throws SQLException {
+        // Live, ojdbc6: @//host:1521/vitthal -> "IO Error: NL Exception was generated"; the SID form works.
+        SQLException nl = new SQLException("IO Error: NL Exception was generated", "08006", 17002,
+                new Exception("oracle.net.ns.NetException: NL Exception was generated"));
+        FakeDb db = new FakeDb(SID, nl);
+        DriverManagerProvider p = new DriverManagerProvider(SERVICE, "MFA_APP", "x", db);
+        assertSame(CONN, p.getConnection());
+        assertEquals(SID, p.getUrl());
+        assertEquals(List.of(SERVICE, SID), db.tried);
+    }
+
+    @Test
+    void hostDownIsNotRetried() {
+        FakeDb db = new FakeDb(SID, new SQLException(
+                "IO Error: The Network Adapter could not establish the connection", "08006", 17002));
+        DriverManagerProvider p = new DriverManagerProvider(SERVICE, "MFA_APP", "x", db);
+        assertThrows(SQLException.class, p::getConnection);
+        assertEquals(List.of(SERVICE), db.tried);
+    }
+
+    @Test
     void otherErrorsAreNotRetried() {
         FakeDb db = new FakeDb(SERVICE, new SQLException("ORA-01017: invalid username/password", "72000", 1017));
         DriverManagerProvider p = new DriverManagerProvider(SID, "MFA_APP", "x", db);
